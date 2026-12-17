@@ -232,7 +232,8 @@ func TestUpgrade(t *testing.T) {
 func TestUpgradeRolledBack(t *testing.T) {
 	f := newFake()
 	f.Responses[checkCmd] = bothPending
-	f.Responses[upgradeQuadlet] = `[{"Unit": "jellyfin.service", "ContainerName": "systemd-jellyfin", "Updated": "failed"}]`
+	// What podman 6 really prints when the restart fails (exit status 0).
+	f.Responses[upgradeQuadlet] = `[{"Unit": "jellyfin.service", "ContainerName": "systemd-jellyfin", "Updated": "rolled back"}]`
 	f.Responses[upgradeRedisCmd] = ""
 	p := newProvider(t, f)
 	ctx := context.Background()
@@ -241,6 +242,10 @@ func TestUpgradeRolledBack(t *testing.T) {
 	}
 	if err := p.Upgrade(ctx, service.SourceQuadlet, "jellyfin.service"); err == nil || !strings.Contains(err.Error(), "rolled back") {
 		t.Fatalf("want rollback error, got %v", err)
+	}
+	f.Responses[upgradeQuadlet] = `[{"Unit": "jellyfin.service", "ContainerName": "systemd-jellyfin", "Updated": "failed"}]`
+	if err := p.Upgrade(ctx, service.SourceQuadlet, "jellyfin.service"); err == nil || !strings.Contains(err.Error(), "failed") {
+		t.Fatalf("want failure error, got %v", err)
 	}
 	// No container matched (e.g. stopped since the check).
 	if err := p.Upgrade(ctx, service.SourcePodman, "redis"); err == nil {
@@ -265,4 +270,30 @@ func TestFollowLogsValidates(t *testing.T) {
 		t.Fatal(err)
 	}
 	rc.Close()
+}
+
+// One container with an auto-update label but no PODMAN_SYSTEMD_UNIT makes
+// podman exit non-zero, yet it still reports the others (seen on podman 6).
+func TestCheckUpdatesPartialFailure(t *testing.T) {
+	f := newFake()
+	f.Responses[checkCmd] = bothPending
+	f.Errors = map[string]error{checkCmd: &execx.Error{Cmd: checkCmd, ExitCode: 125,
+		Stderr: `auto-updating container "eee": no PODMAN_SYSTEMD_UNIT label found`, Err: errors.New("exit status 125")}}
+	p := newProvider(t, f)
+	err := p.CheckUpdates(context.Background())
+	if err == nil || !strings.Contains(err.Error(), "PODMAN_SYSTEMD_UNIT") {
+		t.Fatalf("want the podman error, got %v", err)
+	}
+	if got := updateAvailable(t, p); !got["jellyfin.service"] || !got["redis"] {
+		t.Fatalf("partial report not applied: %v", got)
+	}
+
+	// No usable report at all: the previous result is kept.
+	f.Responses[checkCmd] = "Error: something broke"
+	if err := p.CheckUpdates(context.Background()); err == nil {
+		t.Fatal("want an error")
+	}
+	if got := updateAvailable(t, p); !got["jellyfin.service"] {
+		t.Fatalf("previous result lost: %v", got)
+	}
 }

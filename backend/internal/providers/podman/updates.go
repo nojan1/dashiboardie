@@ -35,8 +35,10 @@ type updateSet struct {
 type autoUpdateEntry struct {
 	Unit          string `json:"Unit"`
 	ContainerName string `json:"ContainerName"`
-	// "pending" in a dry run when an update exists; otherwise "true",
-	// "false" or "failed" (the restart failed and podman rolled back).
+	// "pending" in a dry run when an update exists. Otherwise "true",
+	// "false" (already up to date), or a failure: podman 6 reports
+	// "rolled back" when the restart failed and the old image is back, and
+	// its docs mention "failed".
 	Updated string `json:"Updated"`
 }
 
@@ -46,10 +48,13 @@ func (p *Provider) currentUpdates() updateSet {
 	return p.updates
 }
 
-// CheckUpdates runs one dry-run update check and stores the result.
+// CheckUpdates runs one dry-run update check and stores the result. When
+// podman fails on some containers but still reports the others (e.g. one
+// with an auto-update label but no PODMAN_SYSTEMD_UNIT), their result is
+// stored and the error is still returned, so the dashboard shows both.
 func (p *Provider) CheckUpdates(ctx context.Context) error {
 	entries, err := p.autoUpdate(ctx, "--dry-run")
-	if err != nil {
+	if entries == nil && err != nil {
 		return err
 	}
 	set := updateSet{units: map[string]bool{}, containers: map[string]bool{}}
@@ -67,16 +72,24 @@ func (p *Provider) CheckUpdates(ctx context.Context) error {
 	p.mu.Lock()
 	p.updates = set
 	p.mu.Unlock()
-	return nil
+	return err
 }
 
+// autoUpdate runs `podman auto-update` with JSON output. podman exits
+// non-zero if any container fails, but still prints the report for the
+// rest; those entries are returned along with the error (nil if the report
+// is missing or unreadable).
 func (p *Provider) autoUpdate(ctx context.Context, args ...string) ([]autoUpdateEntry, error) {
 	args = append(append([]string{"auto-update"}, args...), "--format", "json")
-	out, err := p.run.Output(ctx, "podman", args...)
-	if err != nil {
-		return nil, err
+	out, runErr := p.run.Output(ctx, "podman", args...)
+	entries, err := parseAutoUpdate(out)
+	if runErr != nil {
+		if err != nil || len(entries) == 0 {
+			return nil, runErr
+		}
+		return entries, runErr
 	}
-	return parseAutoUpdate(out)
+	return entries, err
 }
 
 func parseAutoUpdate(out []byte) ([]autoUpdateEntry, error) {
@@ -117,20 +130,20 @@ func (p *Provider) Upgrade(ctx context.Context, src service.Source, id string) e
 	if len(entries) == 0 {
 		return errors.New("podman auto-update found no matching container; is it running?")
 	}
+	// Only "true" and "false" (already up to date, e.g. podman-auto-update.timer
+	// got there first) are successes. Anything else means the update did not
+	// happen and stays pending.
 	var failed []string
 	for _, e := range entries {
-		if e.Updated == "failed" {
-			failed = append(failed, e.ContainerName)
+		if e.Updated != "true" && e.Updated != "false" {
+			failed = append(failed, fmt.Sprintf("%s (%s)", e.ContainerName, e.Updated))
 		}
 	}
 	if len(failed) > 0 {
-		// The update stays pending: podman is back on the old image.
-		return fmt.Errorf("restart with the new image failed for %s; podman rolled back to the previous image",
+		return fmt.Errorf("the new image did not start; podman reported %s, so the previous image is running again",
 			strings.Join(failed, ", "))
 	}
 
-	// Updated is "true", or "false" if it was already up to date (e.g.
-	// podman-auto-update.timer got there first). Nothing is pending now.
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	set := updateSet{units: maps.Clone(p.updates.units), containers: maps.Clone(p.updates.containers)}
