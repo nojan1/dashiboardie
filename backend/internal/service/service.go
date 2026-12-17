@@ -73,6 +73,11 @@ type Service struct {
 	// UpdateAvailable means a newer image exists in the registry (podman
 	// auto-update dry run).
 	UpdateAvailable bool `json:"updateAvailable,omitempty"`
+	// Upgrading is set while an upgrade to the newer image is queued or
+	// running; UpgradeError holds why the last upgrade failed. The registry
+	// fills both in.
+	Upgrading    bool   `json:"upgrading,omitempty"`
+	UpgradeError string `json:"upgradeError,omitempty"`
 }
 
 // Provider is implemented by each service source.
@@ -95,6 +100,19 @@ type LogFollower interface {
 	FollowLogs(ctx context.Context, src Source, id string, lines int) (io.ReadCloser, error)
 }
 
+// Updater is implemented by providers that can check for newer images and
+// upgrade to them (podman). The registry serializes calls: at most one
+// CheckUpdates or Upgrade runs at a time.
+type Updater interface {
+	// CheckUpdates refreshes which services have UpdateAvailable set. It may
+	// talk to registries, so it can take a while.
+	CheckUpdates(ctx context.Context) error
+	// Upgrade moves a service to its newer image and restarts it. Like Do, it
+	// must validate src/id against its own list, and it must refuse services
+	// without UpdateAvailable (ErrNoUpdate).
+	Upgrade(ctx context.Context, src Source, id string) error
+}
+
 // Find returns the service with the given source and id, or ErrNotFound.
 // Providers use it to validate client-supplied ids against their own List.
 func Find(svcs []Service, src Source, id string) (Service, error) {
@@ -109,4 +127,5 @@ func Find(svcs []Service, src Source, id string) (Service, error) {
 var (
 	ErrNotFound       = errors.New("service not found")
 	ErrNotImplemented = errors.New("not implemented")
+	ErrNoUpdate       = errors.New("no update available")
 )

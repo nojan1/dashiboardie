@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
-	"slices"
 	"strings"
 	"time"
 
@@ -33,7 +32,7 @@ func main() {
 	unitList := flag.String("systemd-units", "", "comma-separated systemd units to show, each optionally with a link: nginx,jellyfin=https://jellyfin.example.com")
 	nixosDir := flag.String("nixos-containers-dir", nixos.DefaultConfigDir, "directory with NixOS container configs")
 	timers := flag.String("systemd-timers", "", "comma-separated systemd timers to show with their last and next run: backup,nix-gc")
-	updateEvery := flag.Duration("update-check-interval", 6*time.Hour, "how often to check registries for newer podman images (podman auto-update --dry-run); 0 disables")
+	updateEvery := flag.Duration("update-check-interval", 6*time.Hour, "how often to check registries for newer podman images (podman auto-update --dry-run); 0 disables periodic checks (the dashboard can still check on demand)")
 	wolList := flag.String("wol-hosts", "", "comma-separated hosts to offer Wake-on-LAN for, as name=mac or name=mac@broadcast[:port]: nas=aa:bb:cc:dd:ee:ff@192.168.1.255")
 	flag.Parse()
 
@@ -54,7 +53,7 @@ func main() {
 			waker = mock.Waker()
 		}
 	} else {
-		providers = realProviders(ctx, splitList(*unitList), *nixosDir, *updateEvery)
+		providers = realProviders(splitList(*unitList), *nixosDir)
 		unitSource = units.New(&systemctl.Client{Run: execx.Exec{}}, splitList(*timers))
 	}
 
@@ -63,8 +62,13 @@ func main() {
 	hostReader := &host.Reader{}
 	hostReader.Start(ctx, 10*time.Second, 360)
 
+	reg := service.NewRegistry(providers...)
+	if *updateEvery > 0 {
+		reg.StartUpdateChecks(ctx, *updateEvery)
+	}
+
 	mux := http.NewServeMux()
-	api.New(service.NewRegistry(providers...), hostReader, unitSource, waker).Register(mux)
+	api.New(reg, hostReader, unitSource, waker).Register(mux)
 	if *static != "" {
 		mux.Handle("/", web.Handler(*static))
 	}
@@ -76,7 +80,7 @@ func main() {
 	}
 }
 
-func realProviders(ctx context.Context, unitSpecs []string, nixosDir string, updateEvery time.Duration) []service.Provider {
+func realProviders(unitSpecs []string, nixosDir string) []service.Provider {
 	run := execx.Exec{}
 	system := &systemctl.Client{Run: run}
 	// Podman is per-user: rootful when running as root, otherwise rootless,
@@ -93,11 +97,7 @@ func realProviders(ctx context.Context, unitSpecs []string, nixosDir string, upd
 	}
 	add("systemctl", systemd.New(system, unitSpecs))
 	add("systemctl", nixos.New(system, nixosDir))
-	pm := podman.New(run, podmanSC)
-	add("podman", pm)
-	if updateEvery > 0 && slices.Contains(providers, service.Provider(pm)) {
-		pm.StartUpdateChecks(ctx, updateEvery)
-	}
+	add("podman", podman.New(run, podmanSC))
 	add("incus", incus.New(run))
 	return providers
 }

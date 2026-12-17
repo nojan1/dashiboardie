@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"dashiboardie/internal/execx"
@@ -164,8 +165,90 @@ func TestUpdateChecks(t *testing.T) {
 	}
 
 	// No auto-update-enabled containers: empty output, no updates.
-	if set, err := parseAutoUpdate([]byte("\n")); err != nil || len(set.units) != 0 {
-		t.Fatalf("empty output: %v %v", set, err)
+	if entries, err := parseAutoUpdate([]byte("\n")); err != nil || len(entries) != 0 {
+		t.Fatalf("empty output: %v %v", entries, err)
+	}
+}
+
+const (
+	checkCmd        = "podman auto-update --dry-run --format json"
+	upgradeQuadlet  = "podman auto-update --filter label=PODMAN_SYSTEMD_UNIT=jellyfin.service --format json"
+	upgradeRedisCmd = "podman auto-update --filter name=^redis$ --format json"
+)
+
+// Both the Quadlet and the plain container have an update pending.
+const bothPending = `[
+  {"Unit": "jellyfin.service", "ContainerName": "systemd-jellyfin", "Updated": "pending"},
+  {"Unit": "redis.service", "ContainerName": "redis", "Updated": "pending"}
+]`
+
+func updateAvailable(t *testing.T, p *Provider) map[string]bool {
+	t.Helper()
+	svcs, err := p.List(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := map[string]bool{}
+	for _, s := range svcs {
+		out[s.ID] = s.UpdateAvailable
+	}
+	return out
+}
+
+func TestUpgrade(t *testing.T) {
+	f := newFake()
+	f.Responses[checkCmd] = bothPending
+	f.Responses[upgradeQuadlet] = `[{"Unit": "jellyfin.service", "ContainerName": "systemd-jellyfin", "Updated": "true"}]`
+	f.Responses[upgradeRedisCmd] = `[{"Unit": "redis.service", "ContainerName": "redis", "Updated": "false"}]`
+	p := newProvider(t, f)
+	ctx := context.Background()
+
+	// Nothing pending before a check: refused without running podman.
+	if err := p.Upgrade(ctx, service.SourceQuadlet, "jellyfin.service"); !errors.Is(err, service.ErrNoUpdate) {
+		t.Fatalf("want ErrNoUpdate, got %v", err)
+	}
+	if err := p.Upgrade(ctx, service.SourcePodman, "nope"); !errors.Is(err, service.ErrNotFound) {
+		t.Fatalf("want ErrNotFound, got %v", err)
+	}
+	if err := p.CheckUpdates(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := p.Upgrade(ctx, service.SourceQuadlet, "jellyfin.service"); err != nil {
+		t.Fatal(err)
+	}
+	if got := updateAvailable(t, p); got["jellyfin.service"] || !got["redis"] {
+		t.Fatalf("after upgrading jellyfin: %v", got)
+	}
+	// "false" (already up to date) also clears the pending update.
+	if err := p.Upgrade(ctx, service.SourcePodman, "redis"); err != nil {
+		t.Fatal(err)
+	}
+	if got := updateAvailable(t, p); got["redis"] {
+		t.Fatalf("after upgrading redis: %v", got)
+	}
+}
+
+func TestUpgradeRolledBack(t *testing.T) {
+	f := newFake()
+	f.Responses[checkCmd] = bothPending
+	f.Responses[upgradeQuadlet] = `[{"Unit": "jellyfin.service", "ContainerName": "systemd-jellyfin", "Updated": "failed"}]`
+	f.Responses[upgradeRedisCmd] = ""
+	p := newProvider(t, f)
+	ctx := context.Background()
+	if err := p.CheckUpdates(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Upgrade(ctx, service.SourceQuadlet, "jellyfin.service"); err == nil || !strings.Contains(err.Error(), "rolled back") {
+		t.Fatalf("want rollback error, got %v", err)
+	}
+	// No container matched (e.g. stopped since the check).
+	if err := p.Upgrade(ctx, service.SourcePodman, "redis"); err == nil {
+		t.Fatal("want an error when podman matches nothing")
+	}
+	// Both stay pending.
+	if got := updateAvailable(t, p); !got["jellyfin.service"] || !got["redis"] {
+		t.Fatalf("pending updates lost: %v", got)
 	}
 }
 

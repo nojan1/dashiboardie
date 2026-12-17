@@ -86,7 +86,8 @@ in
         How often to check registries for newer images of podman containers
         and Quadlets (`podman auto-update --dry-run`), as a Go duration.
         Only containers with an auto-update policy are checked (for
-        Quadlets, `AutoUpdate=registry`). `"0"` disables the check.
+        Quadlets, `AutoUpdate=registry`). `"0"` disables the periodic
+        check; the dashboard can still check on demand.
       '';
     };
 

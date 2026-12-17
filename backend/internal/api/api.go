@@ -31,6 +31,8 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/host", s.hostStats)
 	mux.HandleFunc("GET /api/services", s.listServices)
 	mux.HandleFunc("POST /api/services/{source}/{id}/{action}", s.doAction)
+	mux.HandleFunc("POST /api/services/{source}/{id}/upgrade", s.upgrade)
+	mux.HandleFunc("POST /api/updates/check", s.checkUpdates)
 	mux.HandleFunc("GET /api/services/{source}/{id}/logs", s.logs)
 	mux.HandleFunc("GET /api/services/{source}/{id}/logs/follow", s.followLogs)
 	mux.HandleFunc("GET /api/units", s.unitsOverview)
@@ -55,6 +57,9 @@ func (s *Server) hostStats(w http.ResponseWriter, r *http.Request) {
 type listResponse struct {
 	Services []service.Service       `json:"services"`
 	Errors   []service.ProviderError `json:"errors"`
+	// Updates is the image update check state; absent when no source can
+	// check for updates.
+	Updates *service.UpdateStatus `json:"updates,omitempty"`
 }
 
 func (s *Server) listServices(w http.ResponseWriter, r *http.Request) {
@@ -65,7 +70,28 @@ func (s *Server) listServices(w http.ResponseWriter, r *http.Request) {
 	if errs == nil {
 		errs = []service.ProviderError{}
 	}
-	writeJSON(w, http.StatusOK, listResponse{Services: svcs, Errors: errs})
+	writeJSON(w, http.StatusOK, listResponse{Services: svcs, Errors: errs, Updates: s.reg.UpdateStatus()})
+}
+
+// upgrade queues an upgrade to a service's newer image; 202 once queued. The
+// dashboard follows it through Service.Upgrading and Service.UpgradeError.
+func (s *Server) upgrade(w http.ResponseWriter, r *http.Request) {
+	src := service.Source(r.PathValue("source"))
+	if err := s.reg.Upgrade(r.Context(), src, r.PathValue("id")); err != nil {
+		writeError(w, statusFor(err), err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+}
+
+// checkUpdates starts an image update check in the background and returns
+// the check state (202).
+func (s *Server) checkUpdates(w http.ResponseWriter, r *http.Request) {
+	if err := s.reg.CheckUpdates(false); err != nil {
+		writeError(w, statusFor(err), err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, s.reg.UpdateStatus())
 }
 
 func (s *Server) doAction(w http.ResponseWriter, r *http.Request) {
@@ -104,6 +130,8 @@ func statusFor(err error) int {
 		return http.StatusNotFound
 	case errors.Is(err, service.ErrNotImplemented):
 		return http.StatusNotImplemented
+	case errors.Is(err, service.ErrNoUpdate):
+		return http.StatusConflict
 	default:
 		return http.StatusInternalServerError
 	}

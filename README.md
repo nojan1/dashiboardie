@@ -20,7 +20,14 @@ with duct tape. **dashiboardie** puts the whole spread on a single plate.
   something keeps restarting itself (we see you).
 - 🚨 **Things that need you.** Failed units float to the top, a banner tells
   you when a reboot is due for a new kernel, and containers with a newer image
-  waiting get an **↑ update** badge.
+  waiting get an **↑ upgrade** button.
+- ⬆️ **Upgrades in one click.** Hit **↑ upgrade** and podman pulls the new
+  image and restarts the Quadlet (or the container's systemd unit), and rolls
+  back to the old image if it won't start. The little cloud next to
+  *Services* checks for new images right now instead of waiting for the next
+  scheduled check. (Only containers that opt in get checked: `AutoUpdate=registry`
+  in a Quadlet, or the `io.containers.autoupdate=registry` label on a container
+  run by a systemd unit.)
 - ⏰ **Timers.** Did the nightly backup actually run? When's the next one? Did
   it fail? Now you know.
 - 💤 **Wake-on-LAN.** Rise and shine! Wake up the NAS or the gaming PC from a

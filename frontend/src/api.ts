@@ -22,6 +22,10 @@ export interface Service {
   startedAt?: string // RFC 3339; only while running
   restarts?: number
   updateAvailable?: boolean
+  // An upgrade to the newer image is queued or running.
+  upgrading?: boolean
+  // Why the last upgrade failed (podman rolled back to the old image).
+  upgradeError?: string
 }
 
 export interface ProviderError {
@@ -29,9 +33,17 @@ export interface ProviderError {
   error: string
 }
 
+// The image update check; absent when no source can check for updates.
+export interface UpdateStatus {
+  checking: boolean
+  checkedAt?: string // RFC 3339, last finished check
+  error?: string
+}
+
 export interface ServiceList {
   services: Service[]
   errors: ProviderError[]
+  updates?: UpdateStatus
 }
 
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
@@ -40,7 +52,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     const body = await res.json().catch(() => null)
     throw new Error(body?.error ?? `${res.status} ${res.statusText}`)
   }
-  return res.status === 204 ? (undefined as T) : res.json()
+  // 204, and 202 for queued work, may have no body.
+  const text = await res.text()
+  return (text ? JSON.parse(text) : undefined) as T
 }
 
 const servicePath = (s: Service) =>
@@ -50,6 +64,12 @@ export const listServices = () => request<ServiceList>('/api/services')
 
 export const runAction = (s: Service, action: Action) =>
   request<void>(`${servicePath(s)}/${action}`, { method: 'POST' })
+
+// Queues an upgrade; follow it with Service.upgrading / upgradeError.
+export const upgradeService = (s: Service) => request<void>(`${servicePath(s)}/upgrade`, { method: 'POST' })
+
+// Starts a check in the background; a no-op if one ran moments ago.
+export const checkUpdates = () => request<UpdateStatus>('/api/updates/check', { method: 'POST' })
 
 // Something whose logs can be shown: a service or a host-level unit.
 // `path` is the logs endpoint; `${path}/follow` streams it (SSE).

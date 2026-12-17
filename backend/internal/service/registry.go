@@ -28,6 +28,8 @@ type Registry struct {
 	mu       sync.Mutex
 	inflight *listing // the load currently running, if any
 	cached   *listing // the last finished load
+
+	upd updates // image update checks and upgrades (updates.go)
 }
 
 type listing struct {
@@ -139,6 +141,7 @@ func (r *Registry) listAll(ctx context.Context) ([]Service, []ProviderError) {
 	}
 
 	all = dedupeQuadlets(all)
+	r.annotateUpgrades(all)
 	sort.Slice(all, func(i, j int) bool {
 		if all[i].Source != all[j].Source {
 			return all[i].Source < all[j].Source
