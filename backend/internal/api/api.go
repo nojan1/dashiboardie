@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"dashiboardie/internal/commands"
 	"dashiboardie/internal/host"
 	"dashiboardie/internal/service"
 	"dashiboardie/internal/units"
@@ -16,14 +17,15 @@ import (
 )
 
 type Server struct {
-	reg   *service.Registry
-	host  *host.Reader
-	units units.Source
-	wol   *wol.Waker
+	reg      *service.Registry
+	host     *host.Reader
+	units    units.Source
+	wol      *wol.Waker
+	commands *commands.Commands
 }
 
-func New(reg *service.Registry, hostReader *host.Reader, u units.Source, w *wol.Waker) *Server {
-	return &Server{reg: reg, host: hostReader, units: u, wol: w}
+func New(reg *service.Registry, hostReader *host.Reader, u units.Source, w *wol.Waker, c *commands.Commands) *Server {
+	return &Server{reg: reg, host: hostReader, units: u, wol: w, commands: c}
 }
 
 // Register mounts the API routes on mux.
@@ -38,8 +40,11 @@ func (s *Server) Register(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/units", s.unitsOverview)
 	mux.HandleFunc("GET /api/units/{unit}/logs", s.unitLogs)
 	mux.HandleFunc("GET /api/units/{unit}/logs/follow", s.followUnitLogs)
+	mux.HandleFunc("POST /api/units/{unit}/restart", s.restartUnit)
 	mux.HandleFunc("GET /api/wol", s.wolHosts)
 	mux.HandleFunc("POST /api/wol/{name}", s.wake)
+	mux.HandleFunc("GET /api/commands", s.listCommands)
+	mux.HandleFunc("POST /api/commands/{id}", s.runCommand)
 }
 
 func (s *Server) hostStats(w http.ResponseWriter, r *http.Request) {

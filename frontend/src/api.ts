@@ -170,3 +170,20 @@ export const fetchWolHosts = () => request<{ hosts: WolHost[] }>('/api/wol')
 
 export const wakeHost = (name: string) =>
   request<void>(`/api/wol/${encodeURIComponent(name)}`, { method: 'POST' })
+
+// Only failed units can be restarted.
+export const restartUnit = (unit: string) =>
+  request<void>(`/api/units/${encodeURIComponent(unit)}/restart`, { method: 'POST' })
+
+// Mirrors backend/internal/commands. Commands are run by id only.
+export interface HostCommand {
+  id: string
+  label: string
+  description: string
+  confirm: boolean
+}
+
+export const fetchCommands = () => request<{ commands: HostCommand[] }>('/api/commands')
+
+export const runCommand = (id: string) =>
+  request<void>(`/api/commands/${encodeURIComponent(id)}`, { method: 'POST' })

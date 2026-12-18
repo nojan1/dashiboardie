@@ -25,6 +25,8 @@ type Source interface {
 	Overview(ctx context.Context) (Overview, error)
 	Logs(ctx context.Context, unit string, lines int) ([]string, error)
 	FollowLogs(ctx context.Context, unit string, lines int) (io.ReadCloser, error)
+	// Restart restarts a unit that is failed right now.
+	Restart(ctx context.Context, unit string) error
 }
 
 type Overview struct {
@@ -198,6 +200,22 @@ func (w *Watcher) FollowLogs(ctx context.Context, unit string, lines int) (io.Re
 		return nil, err
 	}
 	return w.sc.FollowJournal(ctx, unit, lines)
+}
+
+// Restart restarts unit, which must be failed right now: the failed panel is
+// the only place the UI offers it, and any other unit is not the
+// dashboard's to touch.
+func (w *Watcher) Restart(ctx context.Context, unit string) error {
+	failed, err := w.sc.FailedUnits(ctx)
+	if err != nil {
+		return err
+	}
+	for _, f := range failed {
+		if f.Unit == unit {
+			return w.sc.Do(ctx, unit, service.ActionRestart)
+		}
+	}
+	return service.ErrNotFound
 }
 
 type runTimes struct{ last, next *time.Time }

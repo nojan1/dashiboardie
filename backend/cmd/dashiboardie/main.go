@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"dashiboardie/internal/api"
+	"dashiboardie/internal/commands"
 	"dashiboardie/internal/execx"
 	"dashiboardie/internal/host"
 	"dashiboardie/internal/providers/incus"
@@ -34,6 +35,7 @@ func main() {
 	timers := flag.String("systemd-timers", "", "comma-separated systemd timers to show with their last and next run: backup,nix-gc")
 	updateEvery := flag.Duration("update-check-interval", 6*time.Hour, "how often to check registries for newer podman images (podman auto-update --dry-run); 0 disables periodic checks (the dashboard can still check on demand)")
 	wolList := flag.String("wol-hosts", "", "comma-separated hosts to offer Wake-on-LAN for, as name=mac or name=mac@broadcast[:port]: nas=aa:bb:cc:dd:ee:ff@192.168.1.255")
+	commandList := flag.String("commands", strings.Join(commands.IDs(), ","), "comma-separated host commands to offer in the command palette, from: "+strings.Join(commands.IDs(), ", ")+"; empty disables it")
 	flag.Parse()
 
 	wolHosts, err := wol.Parse(splitList(*wolList))
@@ -43,12 +45,19 @@ func main() {
 	}
 	waker := wol.New(wolHosts)
 
+	hostCommands, err := commands.New(execx.Exec{}, splitList(*commandList))
+	if err != nil {
+		slog.Error("bad -commands", "err", err)
+		os.Exit(2)
+	}
+
 	ctx := context.Background()
 	var providers []service.Provider
 	var unitSource units.Source
 	if *useMock {
 		providers = mock.All()
 		unitSource = mock.Units{}
+		hostCommands = mock.Commands()
 		if len(wolHosts) == 0 {
 			waker = mock.Waker()
 		}
@@ -68,7 +77,7 @@ func main() {
 	}
 
 	mux := http.NewServeMux()
-	api.New(reg, hostReader, unitSource, waker).Register(mux)
+	api.New(reg, hostReader, unitSource, waker, hostCommands).Register(mux)
 	if *static != "" {
 		mux.Handle("/", web.Handler(*static))
 	}

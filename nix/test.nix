@@ -125,6 +125,27 @@ pkgs.testers.runNixOSTest {
         )
         assert code == "404", code
 
+    with subtest("only failed units can be restarted"):
+        machine.succeed("curl -sf -X POST http://127.0.0.1:8080/api/units/broken.service/restart")
+        machine.wait_until_succeeds("test $(journalctl -u broken -o cat | grep -c boom) -ge 2")
+        machine.wait_until_succeeds("systemctl is-failed broken")
+        code = machine.succeed(
+            "curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8080/api/units/hello.service/restart"
+        )
+        assert code == "404", code
+
+    with subtest("host commands are offered and run by id only"):
+        cmds = json.loads(machine.succeed("curl -sf http://127.0.0.1:8080/api/commands"))["commands"]
+        assert [c["id"] for c in cmds] == ["reset-failed", "reboot", "poweroff"], cmds
+        machine.succeed("curl -sf -X POST http://127.0.0.1:8080/api/commands/reset-failed")
+        machine.wait_until_succeeds(
+            "curl -sf http://127.0.0.1:8080/api/units | jq -e '.failed | map(.unit) | index(\"broken.service\") == null'"
+        )
+        code = machine.succeed(
+            "curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8080/api/commands/other"
+        )
+        assert code == "404", code
+
     with subtest("timers show last run, result and next run"):
         machine.wait_until_succeeds(
             "curl -sf http://127.0.0.1:8080/api/units"

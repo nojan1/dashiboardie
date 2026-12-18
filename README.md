@@ -28,6 +28,11 @@ with duct tape. **dashiboardie** puts the whole spread on a single plate.
   scheduled check. (Only containers that opt in get checked: `AutoUpdate=registry`
   in a Quadlet, or the `io.containers.autoupdate=registry` label on a container
   run by a systemd unit.)
+- 🔁 **Fix it from the failed list.** Each failed unit has its own *Restart*
+  button, right next to its logs.
+- 🎛️ **Command palette.** Reboot, power off or clear the failed units from a
+  collapsed section at the top. The scary ones ask "are you sure?" first, and
+  `services.dashiboardie.commands` chooses which ones are on offer.
 - ⏰ **Timers.** Did the nightly backup actually run? When's the next one? Did
   it fail? Now you know.
 - 💤 **Wake-on-LAN.** Rise and shine! Wake up the NAS or the gaming PC from a

@@ -106,6 +106,27 @@ in
       '';
     };
 
+    commands = lib.mkOption {
+      type = lib.types.listOf (
+        lib.types.enum [
+          "reset-failed"
+          "reboot"
+          "poweroff"
+        ]
+      );
+      default = [
+        "reset-failed"
+        "reboot"
+        "poweroff"
+      ];
+      example = [ "reset-failed" ];
+      description = ''
+        Host commands offered in the dashboard's collapsed command palette.
+        There is no authentication, so anyone the reverse proxy lets in can
+        run them. An empty list hides the palette.
+      '';
+    };
+
     podman = lib.mkOption {
       type = lib.types.bool;
       default = config.virtualisation.podman.enable;
@@ -175,6 +196,8 @@ in
           ++ [
             "-update-check-interval"
             cfg.updateCheckInterval
+            "-commands"
+            (lib.concatStringsSep "," cfg.commands)
           ]
           ++ cfg.extraArgs
         );

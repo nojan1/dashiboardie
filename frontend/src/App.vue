@@ -5,6 +5,7 @@ import {
   fetchHost,
   fetchUnits,
   listServices,
+  restartUnit,
   runAction,
   serviceLogs,
   unitLogs,
@@ -18,6 +19,7 @@ import {
   type UpdateStatus,
 } from './api'
 import { formatBytes, formatDuration, formatPercent, formatRelative, secondsSince } from './format'
+import CommandPalette from './components/CommandPalette.vue'
 import FailedUnits from './components/FailedUnits.vue'
 import HostSummary from './components/HostSummary.vue'
 import LogsModal from './components/LogsModal.vue'
@@ -42,6 +44,7 @@ const host = ref<HostStats | null>(null)
 const hostError = ref('')
 const loaded = ref(false)
 const units = ref<UnitsOverview | null>(null)
+const busyUnits = ref<Set<string>>(new Set())
 const unitsError = ref('')
 // Relative times ("3h ago") are computed against this; updated each refresh.
 const now = ref(Date.now())
@@ -190,6 +193,18 @@ async function upgrade(s: Service) {
   poll()
 }
 
+async function restartFailedUnit(unit: string) {
+  busyUnits.value.add(unit)
+  try {
+    await restartUnit(unit)
+    await refreshUnits()
+  } catch (e) {
+    alert(`restart ${unit} failed: ${(e as Error).message}`)
+  } finally {
+    busyUnits.value.delete(unit)
+  }
+}
+
 // Schedule the next refresh only after the current one finishes, so a slow
 // server never has overlapping refreshes piling up. Skip while the tab is
 // hidden; refresh immediately when it becomes visible again.
@@ -242,8 +257,15 @@ onUnmounted(() => {
 
     <HostSummary :stats="host" :error="hostError" />
 
+    <CommandPalette :hostname="host?.hostname || 'this machine'" :reboot-required="!!reboot" @ran="refresh" />
+
     <p v-if="unitsError" class="banner warn">Could not load systemd units: {{ unitsError }}</p>
-    <FailedUnits :units="units?.failed ?? []" @logs="showUnitLogs" />
+    <FailedUnits
+      :units="units?.failed ?? []"
+      :busy="busyUnits"
+      @logs="showUnitLogs"
+      @restart="restartFailedUnit"
+    />
 
     <h2 class="section">
       Services

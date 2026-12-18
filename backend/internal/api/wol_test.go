@@ -22,7 +22,7 @@ func TestWake(t *testing.T) {
 		return nil
 	}
 	mux := http.NewServeMux()
-	New(nil, nil, nil, waker).Register(mux)
+	New(nil, nil, nil, waker, nil).Register(mux)
 
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, httptest.NewRequest("GET", "/api/wol", nil))

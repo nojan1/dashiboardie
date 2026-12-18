@@ -100,3 +100,19 @@ func TestLogsAllowlist(t *testing.T) {
 		t.Errorf("sshd: want ErrNotFound, got %v", err)
 	}
 }
+
+func TestRestartOnlyFailed(t *testing.T) {
+	f := newFake()
+	f.Responses["systemctl restart --no-block -- broken.service"] = ""
+	w := New(&systemctl.Client{Run: f}, []string{"backup"})
+	ctx := context.Background()
+	if err := w.Restart(ctx, "broken.service"); err != nil || !f.Called("systemctl restart --no-block -- broken.service") {
+		t.Fatalf("broken: %v %v", err, f.Calls)
+	}
+	// Timers and their services may have their logs read, but not be restarted.
+	for _, u := range []string{"backup.service", "backup.timer", "sshd.service"} {
+		if err := w.Restart(ctx, u); !errors.Is(err, service.ErrNotFound) {
+			t.Errorf("%s: want ErrNotFound, got %v", u, err)
+		}
+	}
+}

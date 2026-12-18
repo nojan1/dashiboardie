@@ -3,6 +3,7 @@ package mock
 import (
 	"context"
 	"io"
+	"log/slog"
 	"time"
 
 	"dashiboardie/internal/service"
@@ -63,4 +64,15 @@ func (u Units) FollowLogs(ctx context.Context, unit string, lines int) (io.ReadC
 		return nil, err
 	}
 	return fakeStream(ctx, unit, backlog), nil
+}
+
+func (u Units) Restart(ctx context.Context, unit string) error {
+	ov, _ := u.Overview(ctx)
+	for _, f := range ov.Failed {
+		if f.Unit == unit {
+			slog.Info("mock: would restart failed unit", "unit", unit)
+			return nil
+		}
+	}
+	return service.ErrNotFound
 }
