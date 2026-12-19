@@ -114,16 +114,17 @@ in
           "poweroff"
         ]
       );
-      default = [
+      default = [ "reset-failed" ];
+      example = [
         "reset-failed"
         "reboot"
         "poweroff"
       ];
-      example = [ "reset-failed" ];
       description = ''
         Host commands offered in the dashboard's collapsed command palette.
         There is no authentication, so anyone the reverse proxy lets in can
-        run them. An empty list hides the palette.
+        run them; that is why `reboot` and `poweroff` have to be turned on
+        here. An empty list hides the palette.
       '';
     };
 

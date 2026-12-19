@@ -12,12 +12,8 @@ func (s *Server) listCommands(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) runCommand(w http.ResponseWriter, r *http.Request) {
-	id := r.PathValue("id")
-	if s.commands == nil {
-		http.NotFound(w, r)
-		return
-	}
-	if err := s.commands.Do(r.Context(), id); err != nil {
+	// A nil s.commands offers nothing, so Do returns ErrNotFound (404).
+	if err := s.commands.Do(r.Context(), r.PathValue("id")); err != nil {
 		writeError(w, statusFor(err), err)
 		return
 	}

@@ -31,6 +31,11 @@ pkgs.testers.runNixOSTest {
         "missing"
       ];
       wakeOnLan.nas = "02:00:00:00:00:01@127.0.0.1:40009";
+      commands = [
+        "reset-failed"
+        "reboot"
+        "poweroff"
+      ];
     };
 
     systemd.services.tick = {
@@ -145,6 +150,13 @@ pkgs.testers.runNixOSTest {
             "curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8080/api/commands/other"
         )
         assert code == "404", code
+
+    with subtest("cross-site POSTs are rejected"):
+        code = machine.succeed(
+            "curl -s -o /dev/null -w '%{http_code}' -X POST -H 'Sec-Fetch-Site: cross-site'"
+            " -H 'Origin: https://evil.example' http://127.0.0.1:8080/api/commands/poweroff"
+        )
+        assert code == "403", code
 
     with subtest("timers show last run, result and next run"):
         machine.wait_until_succeeds(

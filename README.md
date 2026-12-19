@@ -30,9 +30,9 @@ with duct tape. **dashiboardie** puts the whole spread on a single plate.
   run by a systemd unit.)
 - 🔁 **Fix it from the failed list.** Each failed unit has its own *Restart*
   button, right next to its logs.
-- 🎛️ **Command palette.** Reboot, power off or clear the failed units from a
-  collapsed section at the top. The scary ones ask "are you sure?" first, and
-  `services.dashiboardie.commands` chooses which ones are on offer.
+- 🎛️ **Command palette.** Clear the failed units from a collapsed section at
+  the top, and, if you turn them on in `services.dashiboardie.commands`,
+  reboot or power off too. The scary ones ask "are you sure?" first.
 - ⏰ **Timers.** Did the nightly backup actually run? When's the next one? Did
   it fail? Now you know.
 - 💤 **Wake-on-LAN.** Rise and shine! Wake up the NAS or the gaming PC from a
@@ -77,7 +77,8 @@ The dashboard listens on `127.0.0.1:8080` by default.
 dashiboardie has **no login**, and that's on purpose. It's meant to sit behind
 a reverse proxy that decides who gets in (Authelia, Tailscale, a VPN, whatever
 you like). Don't put it on the open internet as-is, unless you want strangers
-restarting your Jellyfin.
+restarting your Jellyfin. (Other web sites you visit can't use your access to
+poke it, though: cross-site requests are turned away.)
 
 ## Hacking on it
 

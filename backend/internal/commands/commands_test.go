@@ -43,6 +43,10 @@ func TestDo(t *testing.T) {
 	if err := c.Do(ctx, "poweroff"); !errors.Is(err, service.ErrNotFound) {
 		t.Errorf("poweroff: want ErrNotFound, got %v", err)
 	}
+	// No commands configured at all.
+	if err := (*Commands)(nil).Do(ctx, "reboot"); !errors.Is(err, service.ErrNotFound) {
+		t.Errorf("nil: want ErrNotFound, got %v", err)
+	}
 	if len(f.Calls) != 1 {
 		t.Errorf("calls: %v", f.Calls)
 	}

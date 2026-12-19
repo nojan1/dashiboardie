@@ -35,7 +35,7 @@ func main() {
 	timers := flag.String("systemd-timers", "", "comma-separated systemd timers to show with their last and next run: backup,nix-gc")
 	updateEvery := flag.Duration("update-check-interval", 6*time.Hour, "how often to check registries for newer podman images (podman auto-update --dry-run); 0 disables periodic checks (the dashboard can still check on demand)")
 	wolList := flag.String("wol-hosts", "", "comma-separated hosts to offer Wake-on-LAN for, as name=mac or name=mac@broadcast[:port]: nas=aa:bb:cc:dd:ee:ff@192.168.1.255")
-	commandList := flag.String("commands", strings.Join(commands.IDs(), ","), "comma-separated host commands to offer in the command palette, from: "+strings.Join(commands.IDs(), ", ")+"; empty disables it")
+	commandList := flag.String("commands", "reset-failed", "comma-separated host commands to offer in the command palette, from: "+strings.Join(commands.IDs(), ", ")+"; empty disables it")
 	flag.Parse()
 
 	wolHosts, err := wol.Parse(splitList(*wolList))
@@ -83,7 +83,7 @@ func main() {
 	}
 
 	slog.Info("listening", "addr", *addr, "mock", *useMock)
-	if err := http.ListenAndServe(*addr, mux); err != nil {
+	if err := http.ListenAndServe(*addr, api.Protect(mux)); err != nil {
 		slog.Error("server stopped", "err", err)
 		os.Exit(1)
 	}
